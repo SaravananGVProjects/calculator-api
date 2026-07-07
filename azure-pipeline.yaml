@@ -1,0 +1,119 @@
+# azure-pipelines.yml
+# Complete CI pipeline for Node.js application
+
+# TRIGGERS - Control when pipeline runs
+trigger:
+  branches:
+    include:
+    - main
+    - develop
+  paths:
+    exclude:
+    - README.md
+    - .gitignore
+
+# PR VALIDATION - Run on pull requests
+pr:
+  branches:
+    include:
+    - main
+  paths:
+    exclude:
+    - README.md
+    - .gitignore
+
+# VARIABLES
+variables:
+  - name: nodeVersion
+    value: '18.x'
+  - name: buildConfiguration
+    value: 'Release'
+
+# STAGES - Main pipeline stages
+stages:
+  - stage: Build
+    displayName: 'Build Stage'
+    jobs:
+      - job: BuildJob
+        displayName: 'Build and Test'
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          # 1. Checkout code
+          - checkout: self
+            displayName: 'Checkout code'
+            
+          # 2. Setup Node.js
+          - task: NodeTool@0
+            inputs:
+              versionSpec: '$(nodeVersion)'
+            displayName: 'Install Node.js'
+            
+          # 3. Install dependencies
+          - script: |
+              npm ci
+            displayName: 'Install dependencies'
+            
+          # 4. Run linting
+          - script: |
+              npm run lint
+            displayName: 'Run ESLint'
+            continueOnError: false
+            
+          # 5. Run tests with coverage
+          - script: |
+              npm test -- --coverage --ci --testResultsProcessor=jest-junit
+            displayName: 'Run tests'
+            
+          # 6. Publish test results
+          - task: PublishTestResults@2
+            inputs:
+              testResultsFormat: 'JUnit'
+              testResultsFiles: '**/junit.xml'
+              mergeTestResults: true
+              testRunTitle: 'Node.js Tests'
+            displayName: 'Publish test results'
+            condition: succeededOrFailed()
+            
+          # 7. Publish code coverage
+          - task: PublishCodeCoverageResults@1
+            inputs:
+              codeCoverageTool: 'Cobertura'
+              summaryFileLocation: '$(System.DefaultWorkingDirectory)/coverage/cobertura-coverage.xml'
+              reportDirectory: '$(System.DefaultWorkingDirectory)/coverage'
+            displayName: 'Publish code coverage results'
+            condition: succeededOrFailed()
+            
+          # 8. Copy files for artifact
+          - task: CopyFiles@2
+            inputs:
+              contents: |
+                **/*
+                !**/node_modules/**
+                !**/coverage/**
+                !**/*.log
+              targetFolder: '$(Build.ArtifactStagingDirectory)'
+            displayName: 'Copy files for artifact'
+            
+          # 9. Publish build artifacts
+          - task: PublishBuildArtifacts@1
+            inputs:
+              pathToPublish: '$(Build.ArtifactStagingDirectory)'
+              artifactName: 'drop'
+            displayName: 'Publish build artifacts'
+
+  # Optional: Add a Test stage
+  - stage: Test
+    displayName: 'Test Stage'
+    dependsOn: Build
+    condition: succeeded()
+    jobs:
+      - job: TestJob
+        displayName: 'Additional Tests'
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - script: |
+              echo "Running additional tests..."
+              # Add more test commands here
+            displayName: 'Run additional tests'
